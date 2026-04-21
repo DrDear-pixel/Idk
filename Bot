@@ -1,0 +1,240 @@
+--//////////////////////
+--// CONFIG (SETTINGS)
+--//////////////////////
+
+--//////////////////////
+--// SERVICES
+--//////////////////////
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Chat = game:GetService("Chat")
+
+--//////////////////////
+--// STATES
+--//////////////////////
+
+local State = {
+	spamming = {},
+	orbiting = {},
+	echoing = {}
+}
+
+--//////////////////////
+--// REMOTE
+--//////////////////////
+
+local Remote = ReplicatedStorage:FindFirstChild("Remote")
+if not Remote then
+	Remote = Instance.new("RemoteEvent")
+	Remote.Name = "Remote"
+	Remote.Parent = ReplicatedStorage
+end
+
+--//////////////////////
+--// UTILITIES
+--//////////////////////
+
+local function getPlayer(name)
+	for _, plr in pairs(Players:GetPlayers()) do
+		if string.lower(plr.Name):sub(1, #name) == string.lower(name) then
+			return plr
+		end
+	end
+end
+
+local function say(plr, msg)
+	if plr.Character then
+		Chat:Chat(plr.Character, msg, Enum.ChatColor.White)
+	end
+end
+
+local function getPing(plr)
+	return math.floor(plr:GetNetworkPing() * 1000)
+end
+
+local function stopAll(plr)
+	State.spamming[plr] = false
+	State.orbiting[plr] = false
+	State.echoing[plr] = nil
+end
+
+--//////////////////////
+--// COMMAND HANDLER
+--//////////////////////
+
+local function handleCommand(sender, cmd, args)
+	if sender.Name ~= Settings.MAIN_USER then return end
+
+	if cmd == "help" then
+		Remote:FireClient(sender, "openHelp")
+		return
+	end
+
+	for _, plr in pairs(Players:GetPlayers()) do
+		if plr.Name ~= Settings.MAIN_USER then
+
+			if cmd == "stop" then
+				stopAll(plr)
+
+			elseif cmd == "info" then
+				say(plr, "Alt System V2 Running")
+
+			elseif cmd == "listbots" then
+				local names = {}
+				for _, p in pairs(Players:GetPlayers()) do
+					if p.Name ~= Settings.MAIN_USER then
+						table.insert(names, p.Name)
+					end
+				end
+				say(plr, "Bots: " .. table.concat(names, ", "))
+
+			elseif cmd == "ping" then
+				say(plr, "Ping: " .. getPing(plr) .. "ms")
+
+			elseif cmd == "say" then
+				say(plr, table.concat(args, " "))
+
+			elseif cmd == "spamchat" then
+				State.spamming[plr] = true
+				task.spawn(function()
+					while State.spamming[plr] do
+						say(plr, table.concat(args, " "))
+						task.wait(1)
+					end
+				end)
+
+			elseif cmd == "fling" then
+				local function flingTarget(t)
+					if t and t.Character and t.Character:FindFirstChild("HumanoidRootPart") then
+						t.Character.HumanoidRootPart.Velocity = Vector3.new(99999, 99999, 99999)
+					end
+				end
+
+				if args[1] == "all" then
+					for _, t in pairs(Players:GetPlayers()) do
+						flingTarget(t)
+					end
+				else
+					flingTarget(getPlayer(args[1]))
+				end
+
+			elseif cmd == "orbit" then
+				local target = getPlayer(args[1])
+				if not target then return end
+
+				State.orbiting[plr] = true
+				task.spawn(function()
+					while State.orbiting[plr] do
+						if not (plr.Character and target.Character) then break end
+
+						local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
+						local thrp = target.Character:FindFirstChild("HumanoidRootPart")
+
+						if hrp and thrp then
+							hrp.CFrame = thrp.CFrame * CFrame.new(math.random(-5,5), 0, math.random(-5,5))
+						end
+
+						task.wait()
+					end
+				end)
+
+			elseif cmd == "teleport" then
+				local target = getPlayer(args[1])
+				if plr.Character and target and target.Character then
+					plr.Character:PivotTo(target.Character:GetPivot())
+				end
+
+			elseif cmd == "toxic" then
+				local target = getPlayer(args[1])
+				if target then
+					say(plr, target.Name .. " plays like a toaster 💀")
+				end
+
+			elseif cmd == "echo" then
+				local target = getPlayer(args[1])
+				if target then
+					State.echoing[plr] = target
+
+					target.Chatted:Connect(function(msg)
+						if State.echoing[plr] == target then
+							say(plr, msg)
+						end
+					end)
+				end
+
+			elseif cmd == "touchfling" then
+				if plr.Character then
+					local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
+					if hrp then
+						hrp.Touched:Connect(function(hit)
+							local t = Players:GetPlayerFromCharacter(hit.Parent)
+							if t and t.Character and t.Character:FindFirstChild("HumanoidRootPart") then
+								t.Character.HumanoidRootPart.Velocity = Vector3.new(99999,99999,99999)
+							end
+						end)
+					end
+				end
+
+			elseif cmd == "antilag" then
+				for _, v in pairs(workspace:GetDescendants()) do
+					if v:IsA("BasePart") then
+						v.Material = Enum.Material.Plastic
+						v.Reflectance = 0
+					end
+				end
+
+			elseif cmd == "reset" then
+				local target = getPlayer(args[1])
+				if target and target.Character then
+					target.Character:BreakJoints()
+				end
+
+			elseif cmd == "resetmain" then
+				if sender.Character then
+					sender.Character:BreakJoints()
+				end
+
+			elseif cmd == "playercount" then
+				say(plr, "Players: " .. #Players:GetPlayers())
+			end
+		end
+	end
+end
+
+--//////////////////////
+--// CHAT HANDLER
+--//////////////////////
+
+local function hookPlayer(plr)
+	plr.Chatted:Connect(function(msg)
+		if plr.Name ~= Settings.MAIN_USER then return end
+		if msg:sub(1, #Settings.PREFIX) ~= Settings.PREFIX then return end
+
+		local raw = msg:sub(#Settings.PREFIX + 1)
+		local args = raw:split(" ")
+		local cmd = string.lower(args[1])
+		table.remove(args, 1)
+
+		-- aliases
+		if cmd == "f" then cmd = "fling" end
+		if cmd == "o" then cmd = "orbit" end
+		if cmd == "tele" then cmd = "teleport" end
+		if cmd == "tfling" then cmd = "touchfling" end
+		if cmd == "rm" then cmd = "resetmain" end
+		if cmd == "list" and args[1] == "bots" then cmd = "listbots" end
+		if cmd == "player" and args[1] == "count" then cmd = "playercount" end
+
+		handleCommand(plr, cmd, args)
+	end)
+end
+
+--//////////////////////
+--// INIT PLAYERS
+--//////////////////////
+
+for _, plr in pairs(Players:GetPlayers()) do
+	hookPlayer(plr)
+end
+
+Players.PlayerAdded:Connect(hookPlayer)
